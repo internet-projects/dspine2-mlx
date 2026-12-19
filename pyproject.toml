@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dspine2-mlx"
+version = "0.1.0"
+description = "Tencent DSpine2 speculative decoding for Qwen4-35B-A3B on Apple Silicon (MLX), with an OpenAI-compatible server"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.11,<3.14"
+authors = [{ name = "Paris Michalas, NetProjects" }]
+dependencies = [
+    "mlx==0.32.5",
+    "huggingface_hub",
+    "omlx @ https://github.com/jundot/omlx/releases/download/v0.8.7/omlx-0.8.7-cp311-cp311-macosx_15_0_universal2.whl ; python_version == '3.11'",
+    "omlx @ https://github.com/jundot/omlx/releases/download/v0.8.7/omlx-0.8.7-cp312-cp312-macosx_15_0_universal2.whl ; python_version == '3.12'",
+    "omlx @ https://github.com/jundot/omlx/releases/download/v0.8.7/omlx-0.8.7-cp313-cp313-macosx_15_0_universal2.whl ; python_version == '3.13'",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+dspine2-serve = "dspine2_mlx.serve:main"
+dspine2-generate = "dspine2_mlx.cli:main"
+
+[project.urls]
+Homepage = "https://netprojects.com"
+Repository = "https://github.com/internet-projects/dspine2-mlx"
+Weights = "https://huggingface.co/netprojects/Qwen4-35B-A3B-DSpine2-b8-MLX"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 130
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]

@@ -1,0 +1,18 @@
+dspine2-mlx
+Copyright 2026 Paris Michalas, NetProjects. Licensed under the Apache License 2.0.
+
+This project implements Tencent's DSpine2 drafter for Qwen4-35B-A3B in MLX.
+drafter.py, batch.py and the shortlist rule in kernels.py are adapted from
+Tencent DSpine (https://github.com/Tencent/DSpine, sglang_dspine/models/
+qwen4_dspine2.py and sglang_dspine/qwen4/), Copyright (C) 2026 Tencent,
+Apache-2.0, rewritten for MLX. The DSpine2 weights are Tencent's
+(https://huggingface.co/tencent/Qwen4-35B-A3B-DSpine2-b8), Copyright (C) 2026
+Tencent, Apache-2.0, and are not included in this repository.
+
+The fast engine and the server run on oMLX (https://github.com/jundot/omlx,
+Copyright 2025 oMLX contributors, Apache-2.0), installed as a dependency. No
+oMLX code is included in this repository. target.py subclasses the Qwen4
+forward of mlx-vlm (https://github.com/Blaizzy/mlx-vlm, MIT).
+
+Not affiliated with Tencent, Alibaba/Qwen, Apple or the oMLX project. All
+trademarks belong to their owners.
