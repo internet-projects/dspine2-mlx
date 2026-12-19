@@ -1,8 +1,8 @@
-# dspine2-mlx
+# DSpine2 for Qwen4-35B-A3B on Apple Silicon (MLX)
 
-**Tencent's DSpine2 on Mac (MLX), from the team that brought DSpine to Mac.**
+Lossless speculative decoding on Mac with Tencent's DSpine2 drafter: up to 2.1x faster than standard decoding, with identical greedy output.
 
-Speculative decoding for Qwen4-35B-A3B on Apple Silicon: **up to 2.1x faster than plain decoding, with the same greedy answers.** DSpine2, Tencent's drafter, proposes 7 tokens at a time and Qwen4 checks them all in one pass.
+DSpine2 proposes 7 tokens at a time and Qwen4 checks them all in one pass.
 
 Drafter weights: [netprojects/Qwen4-35B-A3B-DSpine2-b8-MLX](https://huggingface.co/netprojects/Qwen4-35B-A3B-DSpine2-b8-MLX). License: Apache-2.0.
 
@@ -19,7 +19,7 @@ Drafter weights: [netprojects/Qwen4-35B-A3B-DSpine2-b8-MLX](https://huggingface.
 - **More tokens per check than DFlash2:** 1.12x overall, **1.55x on tool calls** and about 1.2x on prompts over 4K tokens, in a test modelled on Tencent's own (83 prompts, up to 123K tokens, thinking on).
 - **Faithful to Tencent's code:** drafts matched Tencent's reference implementation on 61 of 62 real cases.
 
-Measured on 18 and 19 December 2026 on a MacBook Pro M5 Max (128 GB) with [our LayerFit 4-bit Qwen4](https://huggingface.co/netprojects/Qwen4-35B-A3B-LayerFit-MLX-4bit), a 4-bit drafter, thinking off, oMLX 0.8.7 built from source without its optional compiled kernels, and mlx 0.32.5. The acceptance test used both drafters in bf16. The gains are largest on code, math, tool calls and long prompts. Open-ended chat and short rewrites run a little below plain speed (129 and 109 tok/s), and DFlash2 engines are faster on short chat prompts today.
+Measured on 18 and 19 December 2026 on a MacBook Pro M5 Max (128 GB) with the [LayerFit 4-bit Qwen4 build](https://huggingface.co/netprojects/Qwen4-35B-A3B-LayerFit-MLX-4bit), a 4-bit drafter, thinking off, oMLX 0.8.7 built from source without its optional compiled kernels, and mlx 0.32.5. The acceptance test used both drafters in bf16. The gains are largest on code, math, tool calls and long prompts. Open-ended chat and short rewrites run a little below plain speed (129 and 109 tok/s), and DFlash2 engines are faster on short chat prompts today.
 
 ## Quick start
 
@@ -82,9 +82,10 @@ python scripts/qwen4_dspine2_bench.py --fast --min-conf 0.4 --lossless 20  # the
 
 `scripts/openai_tps.py` and `scripts/parallel_tps.py` measure any OpenAI-compatible server on the same prompts.
 
-## More from us
+## Related work
 
-Our Mac work started with DSpine 1: [dspine-hybrid-mlx](https://github.com/internet-projects/dspine-hybrid-mlx) runs Qwen3.8-27B with [its DSpine drafter](https://huggingface.co/netprojects/Qwen3.8-27B-DSpine-b16-MLX), and Tencent merged our Mac work into the official DSpine repository ([#3](https://github.com/Tencent/DSpine/pull/3), [#21](https://github.com/Tencent/DSpine/pull/21)).
+- DSpine for Qwen3.8-27B on MLX: [dspine-hybrid-mlx](https://github.com/internet-projects/dspine-hybrid-mlx) and [netprojects/Qwen3.8-27B-DSpine-b16-MLX](https://huggingface.co/netprojects/Qwen3.8-27B-DSpine-b16-MLX).
+- MLX support contributed upstream to Tencent/DSpine ([PR #3](https://github.com/Tencent/DSpine/pull/3), [PR #21](https://github.com/Tencent/DSpine/pull/21)).
 
 ## License and credits
 
