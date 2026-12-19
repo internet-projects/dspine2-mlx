@@ -149,8 +149,11 @@ class RowTable:
                           group_size=m.group_size, bits=m.bits, mode=getattr(m, "mode", "affine"))
             self.w = None
             self.module = m
-        else:
+        elif type(m) in (nn.Linear, nn.Embedding) or mx.issubdtype(m.weight.dtype, mx.floating):
             self.w = m.weight.astype(BF16)
+        else:
+            raise ValueError(f"the target's vocabulary table is a {type(m).__name__}; DSpine2 reads bf16 and "
+                             "standard MLX quantized tables")
         self.module = m
 
     @property

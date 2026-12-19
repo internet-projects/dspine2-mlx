@@ -15,10 +15,10 @@ from typing import List
 
 
 def parser() -> argparse.ArgumentParser:
-    from .loader import DRAFTER, TARGET
+    from .loader import DRAFTER, TARGET_HELP
 
     ap = argparse.ArgumentParser(prog="dspine2-serve", description=__doc__.splitlines()[0])
-    ap.add_argument("--target", default=TARGET)
+    ap.add_argument("--target", required=True, help=TARGET_HELP)
     ap.add_argument("--drafter", default=DRAFTER)
     ap.add_argument("--state", default="~/.cache/dspine2-mlx/server", help="folder for the server's settings and model links")
     ap.add_argument("--name", default="qwen4-dspine2", help="model name in the API")
@@ -61,9 +61,12 @@ def omlx_argv(a: argparse.Namespace, st: Path) -> List[str]:
 
 def main() -> None:
     a = parser().parse_args()
-    from .loader import resolve
+    from .loader import resolve, resolve_target
 
-    target = resolve(a.target)
+    try:
+        target = resolve_target(a.target)
+    except (FileNotFoundError, ValueError) as e:
+        parser().error(str(e))
     drafter = None if a.plain else resolve(a.drafter)
     st = prepare_state(a.state, a.name, target, drafter)
     os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")      # everything is local from here

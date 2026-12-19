@@ -6,11 +6,11 @@ import argparse
 
 
 def parser() -> argparse.ArgumentParser:
-    from .loader import DRAFTER, TARGET
+    from .loader import DRAFTER, TARGET_HELP
 
     ap = argparse.ArgumentParser(prog="dspine2-generate", description=__doc__)
     ap.add_argument("--prompt", required=True, help="the question, or @file to read it from a file")
-    ap.add_argument("--target", default=TARGET)
+    ap.add_argument("--target", required=True, help=TARGET_HELP)
     ap.add_argument("--drafter", default=DRAFTER)
     ap.add_argument("--max-tokens", type=int, default=512)
     ap.add_argument("--thinking", action="store_true")

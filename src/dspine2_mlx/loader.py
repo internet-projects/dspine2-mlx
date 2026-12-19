@@ -6,11 +6,11 @@ does. So ``.target`` and ``.generate`` are imported inside :func:`load_pair`, ne
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-TARGET = "netprojects/Qwen4-35B-A3B-LayerFit-MLX-4bit"
 DRAFTER = "netprojects/Qwen4-35B-A3B-DSpine2-b8-MLX"
 
 
@@ -30,6 +30,35 @@ def resolve(path: str) -> Path:
     return Path(snapshot_download(path, ignore_patterns=["*/*.safetensors"]))
 
 
+TARGET_HELP = "an MLX build of Qwen4-35B-A3B: a folder or a Hugging Face id, such as mlx-community/Qwen4-35B-A3B-4bit"
+SHAPE = {"model_type": "qwen4_moe_text", "num_hidden_layers": 40, "hidden_size": 2048, "vocab_size": 248320}
+
+
+def check_target(config: dict, name: str) -> None:
+    """Raise ValueError unless ``config`` (a config.json) describes a Qwen4-35B-A3B model."""
+    text = config.get("text_config") or config
+    bad = [f"{k} is {text.get(k)!r}, not {v!r}" for k, v in SHAPE.items() if text.get(k) != v]
+    if bad:
+        raise ValueError(f"{name} is not a Qwen4-35B-A3B build this drafter can work with: " + "; ".join(bad))
+
+
+def resolve_target(path: str) -> Path:
+    """Like :func:`resolve`, but reads the model's config first, so a wrong model is refused before its download."""
+    local = Path(path).expanduser()
+    if local.is_dir():
+        cfg = local / "config.json"
+        if not cfg.is_file():
+            raise FileNotFoundError(f"{path} has no config.json")
+    elif len(path.split("/")) == 2 and all(path.split("/")) and not path.startswith((".", "~")):
+        from huggingface_hub import hf_hub_download
+
+        cfg = Path(hf_hub_download(path, "config.json"))
+    else:
+        raise FileNotFoundError(f"{path} is neither a folder nor a Hugging Face model id")
+    check_target(json.loads(cfg.read_text()), path)
+    return resolve(path)
+
+
 def load_pair(target: str, drafter: str, *, engine: str = "omlx", bits: int = 4, kernels: bool = True) -> SimpleNamespace:
     """Load both models. ``engine`` is ``omlx`` (fast) or ``stock`` (mlx-vlm 0.8.5 or newer with Qwen4)."""
     if engine == "omlx":
@@ -42,14 +71,12 @@ def load_pair(target: str, drafter: str, *, engine: str = "omlx", bits: int = 4,
         from .omlx_target import OmlxQwen4Target, apply_omlx_model_kernels, apply_omlx_patches
 
         apply_omlx_patches()
-    import json
-
     from mlx_vlm import load
 
     from .drafter import DSpine2Config, DSpine2Drafter
     from .target import Qwen4Target
 
-    tpath, dpath = resolve(target), resolve(drafter)
+    tpath, dpath = resolve_target(target), resolve(drafter)
     model, processor = load(str(tpath))
     lm = model.language_model
     patches = apply_omlx_model_kernels(model) if engine == "omlx" and kernels else None

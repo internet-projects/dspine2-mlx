@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Speed and acceptance bench for Qwen4-35B-A3B with Tencent's DSpine2-b8 drafter.
 
-  python scripts/qwen4_dspine2_bench.py --fast --min-conf 0.4 --lossless 20 --out results.json
+  python scripts/qwen4_dspine2_bench.py --target mlx-community/Qwen4-35B-A3B-4bit --fast --min-conf 0.4 --lossless 20 --out results.json
 
 Steps: load target and drafter; lossless check (greedy DSpine2 text ==
 plain greedy text) on the first N prompts; then per prompt: plain tok/s, DSpine2 tok/s and
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import mlx.core as mx
 
-from dspine2_mlx.loader import DRAFTER, TARGET, load_pair
+from dspine2_mlx.loader import DRAFTER, TARGET_HELP, load_pair
 
 PROMPTS = [
     ("code", "Write a Python function that returns the n-th Fibonacci number using memoization, with a docstring and two doctests."),
@@ -82,7 +82,7 @@ def block_timing(target, drafter, processor, thinking, reps=20):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--target", default=TARGET)
+    ap.add_argument("--target", required=True, help=TARGET_HELP)
     ap.add_argument("--drafter", default=DRAFTER)
     ap.add_argument("--out", default="qwen4_dspine2_bench.json")
     ap.add_argument("--max-new", type=int, default=256)

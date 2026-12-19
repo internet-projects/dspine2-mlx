@@ -25,22 +25,26 @@ Measured on 18 and 19 December 2026 on a MacBook Pro M5 Max (128 GB) with the [L
 
 ```bash
 python3.12 -m venv dspine2 && source dspine2/bin/activate
-pip install "dspine2-mlx @ git+https://github.com/internet-projects/dspine2-mlx.git@v0.1.0"
-dspine2-serve
+pip install "dspine2-mlx @ git+https://github.com/internet-projects/dspine2-mlx.git@v0.1.1"
+dspine2-serve --target mlx-community/Qwen4-35B-A3B-4bit
 ```
 
-You need an Apple Silicon Mac with macOS 15 or newer and Python 3.11, 3.12 or 3.13. This installs oMLX 0.8.7 from its official release, downloads the 4-bit Qwen4 model and the drafter on first use, and serves an OpenAI-compatible API at `http://127.0.0.1:8811/v1` (model name `qwen4-dspine2`).
+**Works with any standard MLX build of [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B).** `--target` takes a Hugging Face id or a folder on your Mac, in bf16 or any MLX bit width that oMLX 0.8.7 loads. The measurements above use [netprojects/Qwen4-35B-A3B-LayerFit-MLX-4bit](https://huggingface.co/netprojects/Qwen4-35B-A3B-LayerFit-MLX-4bit).
+
+You need an Apple Silicon Mac with macOS 15 or newer and Python 3.11, 3.12 or 3.13. This installs oMLX 0.8.7 from its official release, downloads the models on first use, and serves an OpenAI-compatible API at `http://127.0.0.1:8811/v1` (model name `qwen4-dspine2`).
 
 One answer from the command line, compared with plain decoding:
 
 ```bash
-dspine2-generate --prompt "Write a merge sort in Python." --baseline
+dspine2-generate --target mlx-community/Qwen4-35B-A3B-4bit \
+  --prompt "Write a merge sort in Python." --baseline
 ```
 
 For code edits, add `--copy-rows 7`. When the answer repeats text from the prompt, that text is proposed directly:
 
 ```bash
-dspine2-generate --prompt @edit-request.txt --copy-rows 7 --baseline
+dspine2-generate --target mlx-community/Qwen4-35B-A3B-4bit \
+  --prompt @edit-request.txt --copy-rows 7 --baseline
 ```
 
 ## How it works
@@ -60,7 +64,8 @@ On the Mac:
 |---|---|
 | `--port 8811`, `--host 127.0.0.1` | address |
 | `--parallel 8` | requests decoded together |
-| `--target`, `--drafter` | a Hugging Face id or a folder |
+| `--target` | your Qwen4-35B-A3B MLX build: a Hugging Face id or a folder (required) |
+| `--drafter` | the DSpine2 drafter; defaults to the NetProjects copy on Hugging Face |
 | `--bits 4` | drafter precision: 4, 8 or 0 for bf16 |
 | `--plain` | no drafting, to compare |
 
@@ -77,7 +82,7 @@ On the Mac:
 git clone https://github.com/internet-projects/dspine2-mlx && cd dspine2-mlx
 pip install -e ".[test]"
 pytest                                                                  # CPU only, no downloads
-python scripts/qwen4_dspine2_bench.py --fast --min-conf 0.4 --lossless 20  # the 20 short prompts
+python scripts/qwen4_dspine2_bench.py --target mlx-community/Qwen4-35B-A3B-4bit --fast --min-conf 0.4 --lossless 20  # the 20 short prompts
 ```
 
 `scripts/openai_tps.py` and `scripts/parallel_tps.py` measure any OpenAI-compatible server on the same prompts.
