@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dspine2-mlx"
-version = "0.1.1"
+version = "0.1.2"
 description = "Tencent DSpine2 speculative decoding for Qwen4-35B-A3B on Apple Silicon (MLX), with an OpenAI-compatible server"
 readme = "README.md"
 license = "Apache-2.0"

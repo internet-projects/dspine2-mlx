@@ -25,7 +25,7 @@ Measured on 18 and 19 December 2026 on a MacBook Pro M5 Max (128 GB) with the [L
 
 ```bash
 python3.12 -m venv dspine2 && source dspine2/bin/activate
-pip install "dspine2-mlx @ git+https://github.com/internet-projects/dspine2-mlx.git@v0.1.1"
+pip install "dspine2-mlx @ git+https://github.com/internet-projects/dspine2-mlx.git@v0.1.2"
 dspine2-serve --target mlx-community/Qwen4-35B-A3B-4bit
 ```
 
