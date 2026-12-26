@@ -6,6 +6,8 @@ DSpine2 proposes 7 tokens at a time and Qwen4 checks them all in one pass.
 
 Version 0.2 runs the drafter Tencent released on 25 December 2026, which has a new, lighter design. Tencent reports 4.24 tokens per check for it on average, against 3.05 for DFlash2 ([model card](https://huggingface.co/tencent/Qwen4-35B-A3B-DSpine2-b8)).
 
+DSpine2 on MLX is also part of Tencent's own repository since 26 December 2026 ([PR #30](https://github.com/Tencent/DSpine/pull/30), [MLX guide](https://github.com/Tencent/DSpine/blob/main/dspine_mlx/README.md)). This package adds an OpenAI-compatible server.
+
 Drafter weights: [netprojects/Qwen4-35B-A3B-DSpine2-b8-MLX](https://huggingface.co/netprojects/Qwen4-35B-A3B-DSpine2-b8-MLX). License: Apache-2.0.
 
 | One request, greedy | Plain Qwen4 | With DSpine2 | Speedup |
@@ -97,7 +99,7 @@ python scripts/qwen4_dspine2_bench.py --target mlx-community/Qwen4-35B-A3B-4bit 
 ## Related work
 
 - DSpine for Qwen3.8-27B on MLX: [dspine-hybrid-mlx](https://github.com/internet-projects/dspine-hybrid-mlx) and [netprojects/Qwen3.8-27B-DSpine-b16-MLX](https://huggingface.co/netprojects/Qwen3.8-27B-DSpine-b16-MLX).
-- MLX support contributed upstream to Tencent/DSpine ([PR #3](https://github.com/Tencent/DSpine/pull/3), [PR #21](https://github.com/Tencent/DSpine/pull/21)).
+- MLX support contributed upstream to Tencent/DSpine: [PR #3](https://github.com/Tencent/DSpine/pull/3), [PR #21](https://github.com/Tencent/DSpine/pull/21) and [PR #30](https://github.com/Tencent/DSpine/pull/30) (DSpine2 for Qwen4-35B-A3B).
 
 ## License and credits
 
