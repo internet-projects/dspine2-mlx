@@ -80,19 +80,16 @@ class BatchDrafter:
         out = mx.concatenate([(x1 * c - x2 * s).astype(BF16), (x2 * c + x1 * s).astype(BF16), xn[..., 2 * half:]], axis=-1)
         return out if scale_1p is None else (out * scale_1p.astype(BF16)).astype(BF16)
 
-    def _qsa(self, lp, hn_conv, q_steer, kp, vp, mask, cos, sin):
+    def _qsa(self, lp, hn_conv, kp, vp, mask, cos, sin):
         cfg = self.d.cfg
         R, B, _ = hn_conv.shape
         nq, nkv, hd, eps = cfg.qsa_num_heads, cfg.qsa_num_kv_heads, cfg.qsa_head_dim, cfg.rms_norm_eps
         g = nq // nkv
-        hq = hkv = hn_conv
-        if q_steer is not None:
-            hq, hkv = (hn_conv + q_steer).astype(BF16), (hn_conv + 0.5 * q_steer).astype(BF16)
-        qg = _lin(hq, lp["wq"]).reshape(R, B, nq, 2 * hd)
+        qg = _lin(hn_conv, lp["wq"]).reshape(R, B, nq, 2 * hd)
         gate = qg[..., hd:]
         q = self._qk(qg[..., :hd], lp["q_norm_1p"], lp["q_scale_1p"], cos, sin, eps)
-        k_blk = self._qk(_lin(hkv, lp["wk"]).reshape(R, B, nkv, hd), lp["k_norm_1p"], None, cos, sin, eps)
-        v_blk = _lin(hkv, lp["wv"]).reshape(R, B, nkv, hd)
+        k_blk = self._qk(_lin(hn_conv, lp["wk"]).reshape(R, B, nkv, hd), lp["k_norm_1p"], None, cos, sin, eps)
+        v_blk = _lin(hn_conv, lp["wv"]).reshape(R, B, nkv, hd)
         scale = 1.0 / math.sqrt(hd)
         qf = q.astype(F32).reshape(R, B, nkv, g, hd).transpose(0, 2, 3, 1, 4)              # [R, nkv, g, B, hd]
         kb = k_blk.astype(F32).transpose(0, 2, 1, 3)[:, :, None]                           # [R, nkv, 1, B, hd]
@@ -113,9 +110,7 @@ class BatchDrafter:
         o = mx.exp(lse_blk - lse_all)[..., None] * o_blk + mx.exp(lse_pre - lse_all)[..., None] * o_pre
         o = o.transpose(0, 3, 1, 2, 4).reshape(R, B, nq, hd)
         ao = (o * mx.sigmoid(gate.astype(F32))).astype(BF16).reshape(R, B, nq * hd)
-        p_sink = mx.sigmoid(sink - lse_kv).transpose(0, 3, 1, 2).reshape(R, B, nq)
-        tanh_lse = mx.tanh(0.1 * lse_kv).transpose(0, 3, 1, 2).reshape(R, B, nq)
-        return _lin(ao, lp["wo"]), mx.concatenate([p_sink, tanh_lse], axis=-1)
+        return _lin(ao, lp["wo"])
 
     @staticmethod
     def _conv4(cur, bnd, bnd_valid, w):
@@ -124,13 +119,12 @@ class BatchDrafter:
         B = cur.shape[1]
         return (w[:, 3] * seq[:, 3:] + w[:, 2] * seq[:, 2:2 + B] + w[:, 1] * seq[:, 1:1 + B] + w[:, 0] * seq[:, :B])
 
-    def _gdn(self, g, hn_conv, q_steer, S, bx, bnd_valid):
+    def _gdn(self, g, hn_conv, S, bx, bnd_valid):
         cfg = self.d.cfg
         R, B, _ = hn_conv.shape
         Hk, Hv, D = cfg.gdn_k_heads, cfg.gdn_v_heads, cfg.gdn_head_dim
         rep, kdim, vdim, scale = Hv // Hk, Hk * D, Hv * D, D ** -0.5
-        hq = hn_conv if q_steer is None else (hn_conv + q_steer).astype(BF16)
-        q_d = _lin(hq, g["wq"])
+        q_d = _lin(hn_conv, g["wq"])
         z = _lin(hn_conv, g["wz"])
         Skv = S.astype(BF16).astype(F32).swapaxes(-1, -2)                   # [R, Hv, Dk, Dv]
 
@@ -169,41 +163,33 @@ class BatchDrafter:
         og = (o * inv_o * g["norm_w"] * mx.sigmoid(z.astype(F32).reshape(R, B, Hv, D))).astype(BF16)
         return _lin(og.reshape(R, B, vdim), g["out_proj"])
 
-    def _hop(self, hv, h, raw_e, u_prev):
+    def _hop(self, hv, h, raw_e):
         d, cfg = self.d, self.d.cfg
         R, B, H = h.shape
-        S, eps = B - 1, cfg.rms_norm_eps
+        S, eps, m = B - 1, cfg.rms_norm_eps, cfg.qsp_top_m
         hq = _rms(h[:, :S], hv["read_norm"], eps).reshape(R * S, H)
         gd = _lin(hq, hv["w_read_gd"])
         h_q = (hq + _lin(_swiglu(gd, gd.shape[-1] // 2), hv["read_up"])).astype(BF16)
-        logits_core = (h_q @ d.lm_core.T).astype(BF16).astype(F32)
-        c_logits = (h_q @ hv["router"].T).astype(BF16).astype(F32)
-        kt = cfg.qsp_top_clusters
-        top_c = mx.argpartition(-c_logits, kth=kt - 1, axis=-1)[:, :kt]
-        dyn_ids = d.cluster_token_ids[top_c].reshape(R * S, -1)
-        dyn_nov = d.cluster_is_novel[top_c].reshape(R * S, -1)
-        logits_dyn = mx.where(dyn_nov, d.lm_head.dot(dyn_ids, h_q), -1.0e9)
-        p = mx.softmax(mx.concatenate([logits_core, logits_dyn], axis=-1) * hv["beta"], axis=-1)
-        kc = logits_core.shape[-1]
-        e_pred = (p[:, :kc].astype(BF16) @ d.emb_core).astype(BF16).astype(F32)
-        e_pred = (e_pred + d.embed.mix(dyn_ids, p[:, kc:].astype(BF16), H)).astype(BF16).reshape(R, S, H)
+        logits = (h_q @ d.lm_core.T).astype(BF16).astype(F32)
+        ids = mx.argpartition(-logits, kth=m - 1, axis=-1)[:, :m]
+        p = mx.softmax(mx.take_along_axis(logits, ids, axis=-1) * hv["beta"], axis=-1).astype(BF16).astype(F32)
+        e_pred = (p[:, None] @ d.emb_core[ids].astype(F32))[:, 0].astype(BF16).reshape(R, S, H)
         e_in = mx.concatenate([raw_e[:, None], e_pred], axis=1)
-        en = _lin(_rms(e_in, hv["emb_norm"], eps), hv["w_en_all"]).astype(F32)
-        hn = _lin(_rms(h, hv["state_norm"], eps), hv["w_hn_all"]).astype(F32)
+        q = _lin(_rms(h, hv["state_norm"], eps), d.spine_q).astype(F32)
+        kv = _lin(_rms(e_in, hv["emb_norm"], eps), d.spine_kv).astype(F32)
         sd, nh = cfg.qsp_spine_dim, cfg.qsp_num_heads
         hd = sd // nh
 
         def heads(x):
             return x.reshape(R, B, nh, hd).transpose(0, 2, 1, 3)
 
-        sc = (heads(hn[..., :sd]) @ heads(en[..., :sd]).swapaxes(-1, -2)) * (hd ** -0.5) + d.qsp_alibi
+        sc = (heads(q) @ heads(kv[..., :sd]).swapaxes(-1, -2)) * (hd ** -0.5) + d.qsp_alibi
         sc = mx.where(_causal_mask(B), sc, -mx.inf)
-        agg = (mx.softmax(sc, axis=-1) @ heads(en[..., sd:2 * sd])).transpose(0, 2, 1, 3).reshape(R, B, sd)
-        gate = mx.sigmoid(hn[..., sd:2 * sd] + en[..., 3 * sd:4 * sd] + hv["gate_bias"])
-        msg = gate * (agg + en[..., 2 * sd:3 * sd])
-        u = msg if u_prev is None else mx.sigmoid(hv["rec_bias"]) * u_prev + msg
-        u_mod = (u * (1.0 + mx.tanh(hn[..., 2 * sd:3 * sd]))).astype(BF16)
-        return e_in, u, u_mod, mx.concatenate([en[..., 4 * sd:5 * sd].astype(BF16), u.astype(BF16)], axis=-1)
+        u = (mx.softmax(sc, axis=-1) @ heads(kv[..., sd:])).transpose(0, 2, 1, 3).reshape(R, B, sd)
+        delta = _lin(u.astype(BF16), hv["write_proj"]).astype(F32)
+        hf = h.astype(F32)
+        rms = mx.sqrt(mx.maximum(mx.mean(hf * hf, axis=-1, keepdims=True), 1e-30))
+        return (hf + rms * hv["write_scale"] * delta).astype(BF16)
 
     # ---------------- graph ----------------
     def _graph(self, inp: BatchInputs, sampling, key) -> BatchDraft:
@@ -234,21 +220,20 @@ class BatchDrafter:
         hn = _rms(h, d.layers[0]["in_norm"], eps)
         ang = (inp.pos[:, None] + mx.arange(B)).astype(F32)[..., None] * d.rope_inv_freq
         cos, sin = mx.cos(ang), mx.sin(ang)                                                  # [R, B, 32]
-        q_steer = u_spine = e_in = None
+        hop_of = {layer: i for i, layer in enumerate(cfg.qsp_hop_layers[: len(d.hops)])}
         for li, lp in enumerate(d.layers):
             res = h
             ak = _lin(hn, lp["attn_proj"])
             hc = self._conv_prep(hn, ak, lp["attn_base"])
-            ao, stats = self._qsa(lp, hc, q_steer, inp.keys[li], inp.values[li], inp.mask[li], cos, sin)
+            ao = self._qsa(lp, hc, inp.keys[li], inp.values[li], inp.mask[li], cos, sin)
             ao = (ao + _lin(_silu_f32(_lin(ao, lp["oad_down"])).astype(BF16), lp["oad_up"])).astype(BF16)
             g = lp["gdn"]
             if g is not None:
                 gi = self.gdn_layers.index(g["target_lid"])
-                go = self._gdn(g, hc, q_steer, inp.state[gi], inp.bnd_x[gi], inp.bnd_valid)
-                lat = _silu_f32(_lin(hc, g["h_down"]).astype(F32) + stats @ g["s_down_w"].T + g["s_down_b"]).astype(BF16)
-                dyn = _lin(lat, g["gate_up"]).astype(F32)
-                ao = (ao + (go.astype(F32) * (g["base_scale"] + 0.5 * mx.tanh(dyn))).astype(BF16)).astype(BF16)
+                ao = (ao + self._gdn(g, hc, inp.state[gi], inp.bnd_x[gi], inp.bnd_valid)).astype(BF16)
             h = self._conv_finish(ao, ak, lp["attn_base"], res)
+            if li in hop_of:
+                h = self._hop(d.hops[hop_of[li]], h, raw_e)
             hn = _rms(h, lp["post_norm"], eps)
             res = h
             mk = _lin(hn, lp["mlp_proj"])
@@ -258,13 +243,6 @@ class BatchDrafter:
             if li == cfg.num_hidden_layers - 1:
                 hn = _rms(h, d.final_norm, eps)
                 break
-            if cfg.enable_qsp_bridge:
-                hv = d.hops[li]
-                e_in, u_spine, u_mod, steer_in = self._hop(hv, h, raw_e, u_spine)
-                hf = h.astype(F32)
-                rmsv = mx.sqrt(mx.maximum(mx.mean(hf * hf, axis=-1, keepdims=True), 1e-30))
-                h = (hf + rmsv * hv["write_scale"] * _lin(u_mod, hv["write_proj"]).astype(F32)).astype(BF16)
-                q_steer = _lin(steer_in, hv["steer_out"])
             h = (h + ctx[li + 1]).astype(BF16)
             hn = _rms(h, d.layers[li + 1]["in_norm"], eps)
         # shortlist, then the causal tail walk
@@ -272,28 +250,13 @@ class BatchDrafter:
         K = min(cfg.pass1_topk_cand, p1.shape[-1])
         cand = (_mk.shortlist(p1, K) if d.fast_shortlist
                 else mx.argpartition(-p1, kth=K - 1, axis=-1)[:, :K].astype(mx.int32)).reshape(R, B, K)
-        nh = cfg.tail_num_heads
-        hdt = H // nh
-        ks, vs, toks, conf, logqs = [], [], [], [], []
+        h_tail = _rms(hn, d.tail_hn, eps)
+        toks, conf, logqs = [], [], []
         keys = None if sampling is None else mx.random.split(key, B)
         cur = anc
         for s in range(B):
-            e_cur, w_cur = d.embed.rows(cur), d.lm_head.rows(cur)
-            m = hn[:, s]
-            if u_spine is not None:
-                diff = (e_cur.astype(F32) - e_in[:, s].astype(F32)).astype(BF16)
-                inn = mx.concatenate([_rms(diff, d.innov_norm, eps), _rms(u_spine[:, s].astype(BF16), d.spine_norm, eps)], axis=-1)
-                m = (m + _lin(_silu_f32(_lin(inn, d.innov_down)).astype(BF16), d.innov_up)).astype(BF16)
-            cat = mx.concatenate([_rms(m, d.tail_hn, eps), _rms(e_cur, d.tail_en, eps), _rms(w_cur, d.tail_ln, eps)], axis=-1)
-            gu = _lin(cat, d.tail_gu)
-            m2 = (m + _lin(_swiglu(gu, gu.shape[-1] // 2), d.tail_down)).astype(BF16)
-            qkv = _lin(_rms(m2, d.tail_pfx_norm, eps), d.tail_qkv).astype(F32).reshape(R, 3, nh, hdt)
-            ks.append(qkv[:, 1])
-            vs.append(qkv[:, 2])
-            kk, vv = mx.stack(ks, axis=2), mx.stack(vs, axis=2)                              # [R, nh, s+1, hd]
-            sc = (qkv[:, 0][:, :, None] @ kk.swapaxes(-1, -2)) * (hdt ** -0.5) + d.tail_alibi[:, s, : s + 1][:, None]
-            ao = (mx.softmax(sc, axis=-1) @ vv)[:, :, 0].astype(BF16).reshape(R, H)
-            x = (m2 + _lin(ao, d.tail_pfx_o)).astype(BF16)
+            gu = _lin(mx.concatenate([h_tail[:, s], _rms(d.embed.rows(cur), d.tail_en, eps)], axis=-1), d.tail_gu)
+            x = (hn[:, s] + _lin(_swiglu(gu, gu.shape[-1] // 2), d.tail_down)).astype(BF16)
             scores = d.lm_head.dot(cand[:, s], x)                                            # [R, K]
             if sampling is None:
                 pick = mx.argmax(scores, axis=-1, keepdims=True)

@@ -4,6 +4,8 @@ Lossless speculative decoding on Mac with Tencent's DSpine2 drafter: up to 2.1x 
 
 DSpine2 proposes 7 tokens at a time and Qwen4 checks them all in one pass.
 
+Version 0.2 runs the drafter Tencent released on 25 December 2026, which has a new, lighter design. Tencent reports 4.24 tokens per check for it on average, against 3.05 for DFlash2 ([model card](https://huggingface.co/tencent/Qwen4-35B-A3B-DSpine2-b8)).
+
 Drafter weights: [netprojects/Qwen4-35B-A3B-DSpine2-b8-MLX](https://huggingface.co/netprojects/Qwen4-35B-A3B-DSpine2-b8-MLX). License: Apache-2.0.
 
 | One request, greedy | Plain Qwen4 | With DSpine2 | Speedup |
@@ -15,17 +17,18 @@ Drafter weights: [netprojects/Qwen4-35B-A3B-DSpine2-b8-MLX](https://huggingface.
 | Answering a 12K-token prompt | 115 tok/s | **165 tok/s** | **1.4x** |
 | Average of 20 short prompts | 136 tok/s | **173 tok/s** | **1.3x** |
 
-- **Same answers:** greedy output was identical to plain decoding on 20 of 20 short prompts and 8 of 8 code edits.
-- **More tokens per check than DFlash2:** 1.12x overall, **1.55x on tool calls** and about 1.2x on prompts over 4K tokens, in a test modelled on Tencent's own (83 prompts, up to 123K tokens, thinking on).
-- **Faithful to Tencent's code:** drafts matched Tencent's reference implementation on 61 of 62 real cases.
+These speeds were measured with the first DSpine2 drafter (version 0.1). In a back-to-back run on the 20 short prompts, the new drafter was about 10% faster than the first one.
 
-Measured on 18 and 19 December 2026 on a MacBook Pro M5 Max (128 GB) with the [LayerFit 4-bit Qwen4 build](https://huggingface.co/netprojects/Qwen4-35B-A3B-LayerFit-MLX-4bit), a 4-bit drafter, thinking off, oMLX 0.8.7 built from source without its optional compiled kernels, and mlx 0.32.5. The acceptance test used both drafters in bf16. The gains are largest on code, math, tool calls and long prompts. Open-ended chat and short rewrites run a little below plain speed (129 and 109 tok/s), and DFlash2 engines are faster on short chat prompts today.
+- **Same answers:** with the new drafter, greedy output was identical to plain decoding on 20 of 20 short prompts.
+- **Faithful to Tencent's code:** drafts matched Tencent's reference implementation on 60 of 62 real cases. The other two differ only after the point where Qwen4 stops accepting the draft.
+
+The table was measured on 18 and 19 December 2026 on a MacBook Pro M5 Max (128 GB) with the [LayerFit 4-bit Qwen4 build](https://huggingface.co/netprojects/Qwen4-35B-A3B-LayerFit-MLX-4bit), a 4-bit drafter, thinking off, oMLX 0.8.7 built from source without its optional compiled kernels, and mlx 0.32.5. The gains are largest on code, math, tool calls and long prompts. Open-ended chat and short rewrites run a little below plain speed (129 and 109 tok/s), and DFlash2 engines are faster on short chat prompts today.
 
 ## Quick start
 
 ```bash
 python3.12 -m venv dspine2 && source dspine2/bin/activate
-pip install "dspine2-mlx @ git+https://github.com/internet-projects/dspine2-mlx.git@v0.1.2"
+pip install "dspine2-mlx @ git+https://github.com/internet-projects/dspine2-mlx.git@v0.2.0"
 dspine2-serve --target mlx-community/Qwen4-35B-A3B-4bit
 ```
 
@@ -57,6 +60,10 @@ On the Mac:
 - **Confidence control.** `--min-conf 0.4` checks only the drafts the drafter is sure enough about. This is the setting in the table above.
 - **Long prompts.** The 2,048 context rows the drafter reads are chosen on the GPU with no wait for the CPU.
 - **Several requests.** The server runs up to 8 requests together. A request on its own is drafted; requests that run together share each pass and decode plainly, which is faster for a group.
+
+## Upgrading from version 0.1
+
+Both drafters have the same name, but their designs differ, so each needs its own version of this package. Version 0.2 downloads the new drafter by itself. To stay on version 0.1, download the first drafter with `hf download netprojects/Qwen4-35B-A3B-DSpine2-b8-MLX --revision v0.1 --local-dir dspine2-v0.1` and pass `--drafter dspine2-v0.1`.
 
 ## Options
 

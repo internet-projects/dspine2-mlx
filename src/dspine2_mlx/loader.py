@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 DRAFTER = "netprojects/Qwen4-35B-A3B-DSpine2-b8-MLX"
+DRAFTER_REVISION = "v0.2.0"  # the design this version implements; the first release's weights are at v0.1
 
 
 def resolve(path: str) -> Path:
@@ -27,7 +28,8 @@ def resolve(path: str) -> Path:
     if len(parts) == 3:
         return Path(snapshot_download("/".join(parts[:2]), allow_patterns=[f"{parts[2]}/*"])) / parts[2]
     # the files of the repo itself, not of its subfolders
-    return Path(snapshot_download(path, ignore_patterns=["*/*.safetensors"]))
+    revision = DRAFTER_REVISION if path == DRAFTER else None
+    return Path(snapshot_download(path, revision=revision, ignore_patterns=["*/*.safetensors"]))
 
 
 TARGET_HELP = "an MLX build of Qwen4-35B-A3B: a folder or a Hugging Face id, such as mlx-community/Qwen4-35B-A3B-4bit"
